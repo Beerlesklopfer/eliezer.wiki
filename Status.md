@@ -1,5 +1,41 @@
 # Project Status
 
+## 20.10.2026 – M6 image service and version 0.6.0 (approval pending)
+
+- Version set to 0.6.0 as requested (Cargo, changelog, installation example, README). The changelog section 0.5.0 keeps
+  the ROCm bundle; everything since is in 0.6.0.
+- New crate `eliezer-sdcpp`: each loaded image model is an `sd-server` child process of stable-diffusion.cpp on a
+  loopback port of `[backend.sdcpp] port_range`. It is started without a shell, with a cleared environment (only PATH,
+  LD_LIBRARY_PATH, HOME, TMPDIR, XDG_CACHE_HOME and the device selection) and arguments built from the configuration
+  (`--diffusion-model`, `--llm`, `--vae`, `--offload-to-cpu`, `--steps`, `--cfg-scale`, `--sampling-method`). Ready when
+  `GET /v1/models` answers; `POST /v1/images/generations` returns PNG images. The name `sd_cpp_extra_args` is removed
+  from every prompt, because the program reads native settings from such a block inside the prompt. A `RoutingBackend`
+  sends models to llama.cpp or stable-diffusion.cpp. New model settings `extra.steps`, `extra.cfg_scale`,
+  `extra.sampling_method`, `extra.offload_to_cpu`.
+- Tests without GPU: a stand-in `fake-sd-server` (reads its behavior from the model file) covers start and stop, the
+  arguments (paths with spaces and shell characters stay one argument), the cleared environment, prompt cleaning, sizes,
+  errors (crash while loading, never ready, slow load, death after the first image, 500 and 400 answers), port
+  selection and a full range. 8 backend tests, 206 workspace tests in all, format and Clippy (also with `rocm`) clean.
+- Checked live on the Radeon RX 7900 XTX with Qwen Image 2.1 Q4_K_M (int8 encoder, bf16 VAE, 20 steps, cfg 4), through the
+  service's own endpoint: a photographic fox in 13 s at 512x512, a workshop bench with calipers and a gearbox in about 80 s
+  at 1024x1024, 768x512 twice in 50 s. The weights stay in RAM (idle VRAM +0.6 GB); at most +6.4 GB while drawing 1024x1024.
+- GPU priority end to end: with the image model loaded, Mistral (device `auto`) was placed on the CPU (`eliezer ps`:
+  DEVICE cpu, 9.2 GB of the 36 GB RAM budget) and answered in 3 s; the image model stayed on the GPU. Unloading the
+  image model or stopping the service with SIGTERM leaves no `sd-server` process behind.
+- The ROCm package contains `sd-server` (`scripts/build-sdcpp.sh`) in the multiarch libexec directory
+  `/usr/libexec/x86_64-linux-gnu/eliezer/` (run path to the libraries, `libomp` among them, in
+  `/usr/lib/x86_64-linux-gnu/eliezer/`, so no library path is required; `[backend.sdcpp] library_path` stays available for other installations).
+- Open: FLUX.2 klein is downloaded (4.3 GB) but not run: it needs a text encoder and a VAE of its own. The
+  asynchronous native API of the server (progress, cancel) is not used yet. The helper LLM for prompts is not built.
+
+## 20.10.2026 – Verification of M5 and fixes found on the way
+
+- M5 was verified against its criteria with real network access and a made-up token (details in the M5 entry below).
+- A system message to Mistral 7B v0.3 answered 400 "does not fit the context window": its chat template rejects the system
+  role. Now the text is put in front of the first user message for such templates (checked live in both dialects).
+- A missing configuration section or field is named in the error message instead of `<configuration>`.
+- The full test run (198 tests before M6) and Clippy were clean before every push.
+
 ## 19.10.2026 – apt package version 0.5.0-1
 
 - Built target/debian/eliezer_0.5.0-1_amd64.deb with the ROCm runtime.
@@ -16,6 +52,49 @@
   model unloaded and service healthy afterwards. Evidence: tests/deb/results/installed-0.5.0.json. M5 acquisition remains pending; Candle stays on its experiment branch.
 - Evidence: tests/deb/results/package-0.5.0.json.
 
+
+## 20.10.2026 – M5-01 to M5-03: downloads, pins, token (approval pending)
+
+- `POST /api/v1/models/download`, `GET /api/v1/models/download[/{id}]`, `GET /api/v1/models/pins`, commands
+  `eliezer get`, `download` and `pins`; allowlist `[huggingface] allow`; files in
+  `<models_dir>/<Organisation>/<Repository>/`; resumable, SHA-256 and size checked, renamed only when they match;
+  pin file per repository; deviations reported at start; `cache_limit_gb` (507); license notice (403) for gated
+  repositories.
+- Token from `huggingface.token_file` (a file readable by others is not used) or `HF_TOKEN`, never in arguments,
+  logs or messages; `scripts/check-secrets.sh` searches logs, the journal and the process list without printing a
+  match.
+- Tests without network (fake hub): fetch, wrong checksum, wrong sizes, interruption and resume, a hub without
+  range support, gated repository with and without token, symbolic links and `..` in names, the allowlist, the
+  limit, a busy repository, the pin report with `modified`, `missing` and `size_mismatch`, the command line client,
+  and the secret check against synthetic logs and process lists.
+- Checked live (2026-10-20, own instance, real Hugging Face): `eliezer get leejet/FLUX.2-klein-4B-GGUF` fetched
+  the 4.3 GB Q8_0 file; the first try broke off after 0.2 GB (a 15 s limit of metadata requests also applied to the
+  download; fixed, with a test) and the second one continued from the partial file. SHA-256 of the file, the listing of
+  Hugging Face and the pin agree (`sha256sum`, `eliezer pins --verify`). A pin with a missing file is logged at start
+  (`pin_deviation`). A token file with mode 0644 is not used (warning); with 0600 and a made-up token a gated
+  repository (`meta-llama/Llama-3.2-1B`) passes the local gate, Hugging Face answers 401 and the job ends with the
+  license notice. Without a token the answer is 403 `license_required`. `../` in a file name is 400, a repository
+  outside the allowlist 403. A cache limit of 1 MB answers 507 before anything is written. `check-secrets.sh` finds
+  the made-up token neither in the logs nor in the process list.
+- Not shown: a download with a valid token from a gated repository (no repository with an accepted license was at hand).
+
+## 20.10.2026 – Image input with the llama.cpp runtime
+
+- A model with `source.projector` (the `mmproj` file) and `vision = true` reads images: `image_url` parts as
+  base64 `data:` URIs (OpenAI and Anthropic dialect). Links are refused and never fetched; at most 8 images per
+  request, 20 MB each, 40 MB together. The multimodal library (`mtmd`) encodes the images and decodes the prompt
+  into the slot; the other requests of that model wait meanwhile. A model without projector answers 400.
+- Checked on the Radeon RX 7900 XTX with `tests/m5/vision-check.py` (a drawn page with three lines): olmOCR 2 7B
+  (444 prompt tokens), Qwen3.8 27B (369) and Gemma 4 26B (174) all read back the invoice number and the total.
+  Text-only requests to the same models, the refusal of links and the refusal for a model without projector pass too.
+- Found on the way: the library default keeps the full context for sliding-window layers (`swa_full`). Gemma 4 at
+  32 768 tokens then took 25.4 GB of VRAM; with only the window kept (as the estimate assumes) it takes 19.7 GB.
+  `tests/m4/live-check.py` still passes 19 of 19 on Gemma 4 and gpt-oss (prefix reuse, parallel requests).
+- Gemma 4 only created its context with a micro-batch of 512: the runtime steps down (2048, 1024, 512) and limits
+  the image size to the micro-batch reached.
+- Limit: when the projector needs more VRAM than is left, llama.cpp aborts the process (`GGML_ASSERT(buffer)`)
+  instead of returning an error. Seen with Gemma 4 before the `swa_full` fix; keep the VRAM budget and reserve
+  realistic. The memory estimate counts the projector file (`projector_gb`), not its working buffers.
 
 ## 20.10.2026 – M5-00 Hugging Face search (approval pending)
 

@@ -85,5 +85,11 @@ The exact apt package candidates are recorded under `tests/deb/results/`.
 | `reqwest` | 0.12.28 | HTTPS client for the public Hugging Face metadata API (`eliezer-hub`). Default features off, only `rustls-tls`: no OpenSSL. It is the client the project instructions name for outgoing requests. The command line client keeps its own small HTTP code because it only talks to the local service. Version 0.12.28 is the last release of the 0.12 line; the newer 0.13 line was not needed. |
 | `axum` feature `query` | 0.8.9 | Reads the query string of `/api/v1/hub/search` into a map (adds `serde_urlencoded`). |
 
+| `sha2` | 0.10 | SHA-256 of downloaded model files (`eliezer-hub`), compared with the hash Hugging Face lists, and of pinned files on `eliezer pins --verify`. Pure Rust, no further dependencies of note. |
+| `base64` | 0.22 | Decodes the base64 images of chat requests (`eliezer-llamacpp`); already in the dependency tree through `reqwest`. `std` feature only. |
+| `llama-cpp-2` feature `mtmd` | 0.1.160 | llama.cpp's multimodal library: encodes images with the vision projector (`mmproj` file) and decodes them into the context. Part of the `engine` feature. |
+
+| `axum` feature `multipart` | 0.8.9 | Reads the `multipart/form-data` request of `/v1/images/edits` (adds `multer` 3.1.0). Without it the service would have to parse the form itself, which is error-prone for binary files. |
+
 The search sends no token and no key. Answers are limited to 8 MB and the whole request to 15 s.
 

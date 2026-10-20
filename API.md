@@ -39,7 +39,8 @@ paths outside the configuration.
 | 403 | `hub_disabled` | The Hugging Face search is switched off |
 | 404 | `not_found` | The model is not on the allowlist (or the repository was not found) |
 | 409 | `insufficient_memory` | Not enough memory even after permitted eviction; the text says how much is needed and free, and names `[cpu] ram_budget_gb` when the CPU pool was meant |
-| 409 | `busy` | The model is still in use (unload) |
+| 409 | `busy` | The model is still in use (unload), or a download of this repository is waiting |
+| 507 | `insufficient_storage` | A download would exceed the cache limit |
 | 502 | `backend_error` | The runtime failed; the next request reloads the model |
 | 502 | `model_file` | The model file cannot be read (moved or deleted) |
 | 502 | `hub_unreachable`, `hub_bad_response` | Hugging Face cannot be reached or answered unexpectedly |
@@ -80,9 +81,13 @@ With the header `anthropic-version` the Anthropic form `{"data": [{"type": "mode
 ### `GET /api/v1/models`
 
 The management list in the form of LM Studio 0.4: for each configured model `type` (`llm`, `embedding`,
-`image`), `key`, `display_name`, `max_context_length`, `size_bytes`, `capabilities` (`vision`, and
-`reasoning` with `allowed_options` and `default` when the model has reasoning options) and `loaded_instances`
-(`id`, `config.context_length`, `config.parallel`). Fields that are not known are left out.
+`image`), `key`, `display_name`, `max_context_length`, `size_bytes`, `capabilities` and `loaded_instances` (`id`,
+`config.context_length`, `config.parallel`). Fields that are not known are left out.
+
+`capabilities`: `vision` (reads images), `ocr` (`true` only for text recognition models, set with `ocr = true` in the
+configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`) and `reasoning` with `allowed_options` and `default`
+when the model has reasoning options. An image model has no `max_context_length` and no context in its instances;
+`size_bytes` is `size_gb` or the size of the files (an image model counts its text encoder and VAE too).
 
 ### `POST /api/v1/models/load`
 
@@ -131,10 +136,20 @@ use this endpoint instead of estimating from the file size.
 
 OpenAI-compatible. `model` selects the model by key; a model that is not loaded is started and the request waits
 in the queue. Supported: `messages`, `stream` (SSE, forwarded as it is produced), `stream_options.include_usage`,
-`temperature`, `top_p`, `max_tokens`, `stop`, `tools`, `tool_choice`, `response_format` (JSON schema) and
+`temperature`, `top_p`, `max_tokens`, `stop`, `tools`, `tool_choice`, `response_format` (JSON schema),
+image parts (below) and
 `reasoning_effort` (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`). A value that is not in the model's
 `reasoning.options` is answered with 400; without the field the model's default applies. The last chunk of a
 stream carries `usage`, and Eliezer adds `"eliezer": {"ttft_ms", "gen_ms", "tokens"}` for cross-checks.
+
+#### Images
+
+A model with `capabilities.vision` (`eliezer ls` lists it) reads images: a content part
+`{"type": "image_url", "image_url": {"url": "data:image/png;base64,…"}}` next to the text parts. The Anthropic
+`image` block and `input_image` work too. Only base64 `data:` URIs are accepted; a link is refused with `400`
+and never fetched. At most 8 images per request, 20 MB each and 40 MB together. A model without a vision
+projector answers `400` "Model does not support image input". Reading an image takes a moment during which the
+other requests to the same model wait.
 
 ### `POST /v1/completions`
 
@@ -154,9 +169,80 @@ Document blocks, citations and server-side tools are refused with 400.
 
 ### `POST /v1/images/generations`
 
-OpenAI form for models with `kind = "image"` (`prompt`, `n`, `size`, `response_format = "b64_json"`), answer
-`{"created": <unix>, "data": [{"b64_json": "…"}]}`. The image runtime (stable-diffusion.cpp, M6) is not connected
-yet.
+OpenAI form for models with `kind = "image"`: `prompt` (required), `n` (1 to 4), `size` (`WIDTHxHEIGHT`, each 64 to
+2048), `enhance_prompt` (optional; see the prompt helper below), `seed` (a whole number, optional: without it every request draws a new picture, with it the same prompt, size and
+seed give the same picture) and `response_format = "b64_json"`. Answer `{"created": <unix>, "data": [{"b64_json": "<PNG>"}]}`. `model` can be
+left out when exactly one image model is configured. The model is started on the first request (a child process of
+stable-diffusion.cpp), takes the GPU while it is loaded and unloads after the idle time; language models use the CPU
+meanwhile (see `[cpu]`). Measured on a Radeon RX 7900 XTX with Qwen Image 2.1 Q4_K_M (20 steps): 13 s for 512x512, about
+80 s for 1024x1024. The prompt cannot carry settings of the program: `sd_cpp_extra_args` is removed from it.
+
+**Prompt helper.** If the image model has `extra.prompt_helper` (a configured language model), the short prompt is first
+written out as a detailed English description by that model, on the CPU, and the picture is drawn from the description.
+That is the default; `"enhance_prompt": false` draws the prompt as it is, `true` for a model without helper is `400`. The
+answer then has `"prompt_enhanced": true` and `data[].revised_prompt` with the text that was used; when the helper fails, the
+original prompt is drawn and `prompt_enhanced` is `false`. `prompt_helper` says why: `used`, `off` (`enhance_prompt: false`),
+`failed` (the helper could not answer) or `declined` (it answered with a refusal, a question or a talk instead of a description:
+language models sometimes refuse a motive; the refusal is never used as a prompt). The first request also loads the helper (about a minute on the CPU).
+
+### `POST /v1/images/edits`
+
+OpenAI form (`multipart/form-data`) for image models with `extra.image_edit = true`; the model list reports them with
+`capabilities.image_edit`. Fields: `model`, `prompt` (required), `image[]` (or `image`; one to four PNG, JPEG or WebP
+files, each at most 20 MB, recognized by their first bytes), `n` (1 to 4), `size` (`WIDTHxHEIGHT`) and `seed`.
+`quality`, `background`, `output_format` and other fields are accepted and ignored; the pictures come back as PNG. A
+`mask` is refused. `model` can be left out when exactly one model edits pictures. The answer is that of
+`/v1/images/generations` without the prompt helper fields: `{"created": <unix>, "data": [{"b64_json": "<PNG>"}]}`.
+`400 invalid_request` for a model that does not edit, a missing prompt or picture, more than four pictures, a file that
+is not a picture or a request that is not multipart; `404` for an unknown model; `413 payload_too_large` for a picture over
+20 MB. Measured with FLUX.2 klein 4B (4 steps) on a Radeon RX 7900 XTX: a 1024x1024 picture edited in 27 s
+(first request, including the load). The prompt cannot carry settings of the program, as for new pictures.
+
+## Downloading models
+
+Only repositories on `[huggingface] allow` can be fetched (`Organisation/Repository` or `Organisation/*`); with an
+empty list or `downloads = "never"` nothing is. Files go to `<models_dir>/<Organisation>/<Repository>/`.
+
+### `POST /api/v1/models/download`
+
+```json
+{"repo": "leejet/FLUX.2-klein-4B-GGUF", "files": ["flux-2-klein-4b-Q8_0.gguf"], "revision": "<40 hex digits, optional>"}
+```
+
+Answers `202` with the job: `id`, `repo`, `revision` (the commit that is fetched and pinned), `directory`, `state`
+(`queued`, `running`, `done`, `failed`), `total_bytes`, `done_bytes`, `error` and per file `file`, `total_bytes`,
+`done_bytes`, `state` (also `present` when the file was there and matched) and `error`. One job runs at a time.
+
+| Status | `type` | Cause |
+|---|---|---|
+| 400 | `invalid_request` | A name is not valid, a file is not in the listing, more than 16 files, bad `revision` |
+| 403 | `downloads_disabled` / `not_allowed` | Downloads are off, or the repository is not on the allowlist |
+| 403 | `license_required` | The repository is gated: accept its license on huggingface.co and provide a token |
+| 404 | `not_found` | Repository or commit not found |
+| 409 | `busy` | A job for this repository is already waiting or running |
+| 507 | `insufficient_storage` | The files would exceed `cache_limit_gb` |
+| 502 | `hub_unreachable` | Hugging Face cannot be reached |
+
+### `GET /api/v1/models/download` and `GET /api/v1/models/download/{id}`
+
+The jobs (newest first) and one job. `GET /api/v1/status` also lists the latest five as `downloads`.
+
+A file is written as `<file>.part`, continued after an interruption, compared with the SHA-256 and the size that
+Hugging Face lists and only then renamed. A mismatch discards the file and the job fails.
+
+### `GET /api/v1/models/pins[?verify=true]`
+
+What was fetched and whether it is still intact: `{"pins": [{"repo", "files": [{"file", "bytes", "revision",
+"sha256", "status", "found_bytes"}]}], "verified", "deviations"}`. `status` is `ok`, `missing`, `size_mismatch` or,
+with `verify=true` (which hashes the files), `modified`. Nothing is repaired automatically.
+
+### `DELETE /api/v1/models/pins/{org}/{repo}`
+
+Deletes a repository fetched earlier (its whole directory in the model store, including unfinished `.part` files)
+and answers `{"repo", "freed_bytes"}`. Only directories with a pin file are touched: `404 not_found` for anything
+else. `409 download_active` while a download of the repository runs or waits, `409 in_use` (naming the models) while
+a configured model still uses one of its files (`source.file`, `source.projector`, `extra.text_encoder`,
+`extra.vae`); the configuration is never changed.
 
 ## Hugging Face search
 
@@ -206,6 +292,7 @@ The `eliezer` program is a client of this API:
 | `load`, `unload` | `/api/v1/models/load`, `/api/v1/models/unload` |
 | `run MODEL [PROMPT]` | `/v1/chat/completions` (SSE) |
 | `search`, `inspect ORG/REPO` | `/api/v1/hub/search`, `/api/v1/hub/models/{org}/{repo}` |
+| `get ORG/REPO`, `download ORG/REPO FILE...`, `pins`, `rm ORG/REPO` | `/api/v1/models/download`, `/api/v1/models/pins` (`DELETE` for `rm`) |
 
 `--json` prints the JSON of the API; the key comes from `--key-file`, `ELIEZER_API_KEY_FILE` or
 `ELIEZER_API_KEY`, never from an argument.
