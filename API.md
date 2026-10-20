@@ -85,7 +85,7 @@ The management list in the form of LM Studio 0.4: for each configured model `typ
 `config.context_length`, `config.parallel`). Fields that are not known are left out.
 
 `capabilities`: `vision` (reads images), `ocr` (`true` only for text recognition models, set with `ocr = true` in the
-configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`) and `reasoning` with `allowed_options` and `default`
+configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models) and `reasoning` with `allowed_options` and `default`
 when the model has reasoning options. An image model has no `max_context_length` and no context in its instances;
 `size_bytes` is `size_gb` or the size of the files (an image model counts its text encoder and VAE too).
 
@@ -198,6 +198,32 @@ is not a picture or a request that is not multipart; `404` for an unknown model;
 20 MB. Measured with FLUX.2 klein 4B (4 steps) on a Radeon RX 7900 XTX: a 1024x1024 picture edited in 27 s
 (first request, including the load). The prompt cannot carry settings of the program, as for new pictures.
 
+### `POST /v1/audio/speech`
+
+Music for models with `kind = "music"` (MiniMax Music 3 through audio.cpp); the model list reports them with `type: "music"` and
+`capabilities.music_generation`. The shape is that of the speech API of the model's serving framework: JSON with
+
+| Field | Meaning |
+|---|---|
+| `model` | The model key; can be left out when exactly one music model is configured |
+| `input` | The lyrics (required), at most 20000 characters; section tags such as `[verse]`, `[chorus]`, `[bridge]` and `[outro]` go on their own lines |
+| `instructions` | The description of the music (required): genre, BPM, key, mood, vocals, instruments, arrangement |
+| `duration_sec` | The length budget in seconds, 1 to 300 (default: `extra.duration_sec` of the model, else 30); the song can end earlier |
+| `seed` | A whole number; without it every request composes a new song |
+| `response_format` | `wav` (the only one) |
+
+The answer is the WAV file (`Content-Type: audio/wav`, 16 bit, stereo, 44.1 kHz as measured). `400 invalid_request` for a missing or wrong field,
+a model that makes no music or a body that is not JSON; `404` for an unknown model. A song takes minutes (see the measurements in
+`docs/Runtimes.md`), so give the client a long timeout. The model takes the GPU like an image model: a request for it waits while
+another picture or song is being made, and language models then run on the CPU.
+
+```bash
+curl http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "music3", "input": "[verse]\nMorning light through the pine\n[chorus]\nSoftly the world begins to breathe",
+       "instructions": "A warm acoustic pop song, intimate female vocals, fingerpicked guitar, soft piano", "duration_sec": 30}' \
+  --output song.wav
+```
+
 ## Downloading models
 
 Only repositories on `[huggingface] allow` can be fetched (`Organisation/Repository` or `Organisation/*`); with an
@@ -241,7 +267,7 @@ with `verify=true` (which hashes the files), `modified`. Nothing is repaired aut
 Deletes a repository fetched earlier (its whole directory in the model store, including unfinished `.part` files)
 and answers `{"repo", "freed_bytes"}`. Only directories with a pin file are touched: `404 not_found` for anything
 else. `409 download_active` while a download of the repository runs or waits, `409 in_use` (naming the models) while
-a configured model still uses one of its files (`source.file`, `source.projector`, `extra.text_encoder`,
+a configured model still uses one of its files (`source.file`, `source.projector`, `extra.text_encoder`, `extra.tokenizer`,
 `extra.vae`); the configuration is never changed.
 
 ## Hugging Face search

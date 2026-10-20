@@ -1,5 +1,25 @@
 # Project Status
 
+## 20.10.2026 – Music models (MiniMax Music 3) and fixes (approval pending)
+
+- New backend `eliezer-audiocpp`: each loaded music model is an `audiocpp_server` child process of audio.cpp (commit 18bba55,
+  Apache-2.0, built with HIP by `scripts/build-audiocpp.sh`) with a configuration file the service writes into a private
+  directory. `kind = "music"`, `[backend.audiocpp]` (`program`, `port_range`, `compute`, `library_path`), `source.file` is the
+  package directory, `extra` takes `language_model`, `rvq_depth_decoder`, `flow_transformer`, `duration_sec`, `steps`, `cfg_scale`.
+- `POST /v1/audio/speech`: lyrics as `input`, the description as `instructions`, `duration_sec` (1 to 300), `seed`; the answer is a
+  WAV file. `capabilities.music_generation` in the model list. The model takes the GPU like an image model.
+- Live on the Radeon RX 7900 XTX with `audio-cpp/MiniMax-Music3-GGUF` (Q4_0): a 20 s song in 1 min 20 s including the load, a warm 30 s
+  song in 2 min 32 s, 44.1 kHz stereo. Not listened to; the samples are non-silent and vary in loudness. No leftover process
+  or directory after stopping the service.
+- Fix found on the way: a failed picture or song request no longer marks the model as crashed while its program still answers
+  (it used to drop the model and the jobs other requests had running on it). A request the program refuses is a 400.
+- `eliezer status` and `ps` list running and waiting downloads; `eliezer rm ORG/REPO` deletes a fetched repository; a command without
+  its arguments prints its usage; the download progress is one line rewritten in place.
+- Image editing (`POST /v1/images/edits`, `capabilities.image_edit`) and `extra.tokenizer` for MOSS-Image; `sd-server` and
+  `audiocpp_server` move to `/usr/libexec/<triplet>/eliezer/` in the package.
+- Not done: the package with `audiocpp_server` was not rebuilt and checked in a clean container (`tests/deb/check-package.sh` knows
+  the new program); the sound quality was not judged by a person.
+
 ## 20.10.2026 – M6 image service and version 0.6.0 (approval pending)
 
 - Version set to 0.6.0 as requested (Cargo, changelog, installation example, README). The changelog section 0.5.0 keeps
