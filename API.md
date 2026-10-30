@@ -232,7 +232,7 @@ The same endpoint chooses by the kind of the model (`type: "tts"`, `capabilities
 |---|---|
 | `model` | The model key; can be left out when exactly one music or speech synthesis model is configured |
 | `input` | The text to read (required), at most `max_input_chars` of the configuration (default 100000, `extra.max_input_chars` per model); longer is `413` |
-| `voice` | A name from `GET /v1/audio/voices`; empty or missing: `extra.default_voice` of the model, else the model's own speaker. A name that is not in the list (or is not a plain name) is `400` |
+| `voice` | A name from `GET /v1/audio/voices`; empty or missing: `extra.default_voice` of the model, else the model's own speaker. A name that is not in the list (or is not a plain name) is `400`. A model with `extra.requires_voice = true` (Chatterbox) and no voice at all is `400` too, before anything is read, with the message `The model "KEY" needs a voice: pass "voice" (see GET /v1/audio/voices) or set extra.default_voice in the model's configuration.` (plus a hint to add a voice when there are none) |
 | `response_format` | `wav` (default) or `pcm` (raw signed 16 bit little-endian samples, `audio/pcm`). The service has no mp3 or flac encoder: sox or ffmpeg make them |
 | `stream` | `true` sends the audio while it is read (chunked, see below); default `false` |
 | `speed` | 0.25 to 4; the family must support it (Chatterbox probably does not, see Runtimes) |
