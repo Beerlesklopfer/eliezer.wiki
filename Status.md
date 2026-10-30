@@ -1,12 +1,50 @@
 # Project Status
 
+## 31.10.2026 – Streaming speech synthesis, `eliezer speak` and `eliezer voices` (approval pending)
+
+- `POST /v1/audio/speech` of a `tts` model: `"stream": true` and `response_format` `pcm` (raw 16 bit little-endian samples; rate, channels and bits
+  in `X-Audio-Sample-Rate`, `X-Audio-Channels`, `X-Audio-Bits`) or `wav` (open length, sizes `0xFFFFFFFF`, for sox, ffmpeg, mpv). Chunked; the first
+  passage is read before the status is sent, then sent at once; the pauses are silence in between. The rate is that of the first passage; a later
+  passage with another rate or channel count ends the stream (no resampling: it would hide a misbehaving program). A client that goes away stops the
+  following passages (also in the middle of one); an error after the first bytes aborts the connection without the closing chunk. Without `stream`
+  nothing changed; `pcm` without `stream` is one body. mp3 and flac stay with sox/ffmpeg: no encoder in Eliezer, no new dependency.
+- `eliezer speak` (text from `--text`, `--file` or stdin; audio to stdout, a regular file via `.part` and rename with the real WAV sizes, or a named
+  pipe written as it is) and `eliezer voices`, `voices add NAME FILE`, `voices rm NAME`. A reader that quits (broken pipe) ends with exit 0.
+- Tests (no network, no GPU): the framing over a real loopback connection (chunked, closing chunk, abort), the open WAV header, first bytes before
+  the last passage, the stop after a disconnect (counted at the fake backend), rate rules; the commands against a fake service with stdout, file,
+  named pipe, broken pipe, exit codes.
+- Not verified: no real `audiocpp_server` was run: that dropping the request to the program frees the GPU at once, the real sample rate of the answer,
+  and that sox/ffmpeg/mpv read the stream with a real model (the open WAV header is checked byte for byte only).
+
+## 31.10.2026 – Speech synthesis with voice cloning (audio.cpp) (approval pending)
+
+- New kind `tts` on the existing `audiocpp` backend (no new crate, no new dependency): `extra.family` (`chatterbox` default,
+  `cosyvoice3`), `language`, `speed`, `default_voice`, `max_input_chars`, `max_passage_chars`, `pause_ms`, `paragraph_pause_ms` and
+  `tts_options` (numbers from a list per family). `[backend.audiocpp]` gets `voices_dir` (default `voices` in the model store),
+  `max_input_chars`, `max_passage_chars`, `pause_ms`, `paragraph_pause_ms`, `voice_max_file_mb`, `voice_max_seconds`,
+  `voice_name_max_chars`, `voice_sample_rate`, `max_voices`. Nothing is hard-wired, no model is in the package.
+- `POST /v1/audio/speech` chooses by the kind of the model (music is unchanged). A text is cut into passages at sentence boundaries
+  (umlauts, quotes, numbers and initials before a full stop are handled; long sentences are cut at commas, then between words), the passages
+  are read one after the other and joined with the configured pauses; the answer is one WAV file (only `wav`: no mp3/flac encoder, to avoid a
+  heavy dependency). `400` unknown voice or wrong field, `404` unknown model, `413` text too long.
+- Voices: `GET`/`POST /v1/audio/voices` and `DELETE /v1/audio/voices/{name}` (API key like the other modifying endpoints). Names are
+  checked against the files of the directory before a path is built, uploads are decoded by `eliezer-speech` and stored as mono WAV (mode
+  0600 in a 0700 directory), never overwritten without `replace=true`, never served or logged. Consent and profiles stay with the calling application.
+- `scripts/build-audiocpp.sh`: the model set is `AUDIOCPP_MODELS` (default `minimax_music3`; `minimax_music3,chatterbox` for both).
+- Tests (without network and GPU): configuration, passage splitting and joining, the backend against the fake `audiocpp_server`, the
+  endpoints with path tricks, limits, upload/list/delete, the API key.
+- Not done: no build with a speech model and no live run, so the interface is checked against the source of audio.cpp only
+  (`docs/Runtimes.md`, in particular: `.gguf` as `path`, the sample rate of the answer, `seed` handling, memory, speed, German quality);
+  Ming-3.0-TTS (published after the pinned commit) and XTTS v2 (not in audio.cpp) are not available; no streaming; no job API.
+
 ## 30.10.2026 – Speech recognition (whisper.cpp) (approval pending)
 
 - New kind `stt` and backend `whispercpp`: each loaded speech model is a `whisper-server` child process of whisper.cpp (loopback
   port, cleared environment, private run directory removed on unload, `/health` check, no ffmpeg). `[backend.whispercpp]`:
   `program`, `port_range`, `library_path`, `flash_attn`, `gpu_device`, `chunk_secs`, `overlap_secs`, `max_file_mb`,
-  `max_audio_minutes`; per model `source.file` (the ggml file) and `extra` `language`, `threads`, `max_file_mb`,
-  `max_audio_minutes`. `device = "cpu"` runs a model on the processor without the GPU slot.
+  `max_audio_minutes`, `split_on_word`, `max_segment_chars`, `load_timeout_secs`, `request_timeout_secs`, `stop_grace_secs`; per
+  model `source.file` (the ggml file) and `extra` `language`, `threads`, `max_file_mb`, `max_audio_minutes`, `split_on_word`,
+  `max_segment_chars`. `device = "cpu"` runs a model on the processor without the GPU slot.
 - `POST /v1/audio/transcriptions` (OpenAI shape): `json`, `text`, `verbose_json`, `srt`, `vtt`; `400` not audio, `413` over the
   limits, `404` unknown model or no speech model. The service decodes MP3, M4A/AAC, Ogg Vorbis, FLAC and WAV to 16 kHz mono in Rust
   (new crates `symphonia` 0.5.5 and `rubato` 0.16.2, `eliezer-speech`), cuts long files into overlapping pieces and joins the

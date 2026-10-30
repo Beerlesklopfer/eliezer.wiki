@@ -85,7 +85,7 @@ The management list in the form of LM Studio 0.4: for each configured model `typ
 `config.context_length`, `config.parallel`). Fields that are not known are left out.
 
 `capabilities`: `vision` (reads images), `ocr` (`true` only for text recognition models, set with `ocr = true` in the
-configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models), `transcription` (`true` only for speech recognition models, `type: "stt"`) and `reasoning` with `allowed_options` and `default`
+configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models), `speech_synthesis` and `voice_cloning` (`true` only for speech synthesis models, `type: "tts"`), `transcription` (`true` only for speech recognition models, `type: "stt"`) and `reasoning` with `allowed_options` and `default`
 when the model has reasoning options. An image model has no `max_context_length` and no context in its instances;
 `size_bytes` is `size_gb` or the size of the files (an image model counts its text encoder and VAE too).
 
@@ -223,6 +223,68 @@ curl http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'C
        "instructions": "A warm acoustic pop song, intimate female vocals, fingerpicked guitar, soft piano", "duration_sec": 30}' \
   --output song.wav
 ```
+
+#### Reading aloud (models with `kind = "tts"`)
+
+The same endpoint chooses by the kind of the model (`type: "tts"`, `capabilities.speech_synthesis`). JSON:
+
+| Field | Meaning |
+|---|---|
+| `model` | The model key; can be left out when exactly one music or speech synthesis model is configured |
+| `input` | The text to read (required), at most `max_input_chars` of the configuration (default 100000, `extra.max_input_chars` per model); longer is `413` |
+| `voice` | A name from `GET /v1/audio/voices`; empty or missing: `extra.default_voice` of the model, else the model's own speaker. A name that is not in the list (or is not a plain name) is `400` |
+| `response_format` | `wav` (default) or `pcm` (raw signed 16 bit little-endian samples, `audio/pcm`). The service has no mp3 or flac encoder: sox or ffmpeg make them |
+| `stream` | `true` sends the audio while it is read (chunked, see below); default `false` |
+| `speed` | 0.25 to 4; the family must support it (Chatterbox probably does not, see Runtimes) |
+| `language` | A language code such as `de` (default: `extra.language` of the model) |
+| `seed` | A whole number from 0 to 4294967295 |
+
+The text is cut into passages of at most `max_passage_chars` (default 400) at sentence boundaries; blank lines separate paragraphs. The
+passages are read one after the other and the audio is joined with `pause_ms` (default 400) between passages and `paragraph_pause_ms`
+(default 800) after a paragraph, so a chapter can be sent in one request (it takes as long as the reading does; give the client a long
+timeout). The answer is one WAV file (`audio/wav`, 16 bit, mono; the sample rate is the model's). `400` for a wrong field, an unknown
+voice or a model that is neither music nor speech synthesis, `404` for an unknown model, `413` for a text over the limit, `502` when the
+program fails on a passage (the request fails as a whole).
+
+**Streaming.** With `"stream": true` the answer is chunked (`Transfer-Encoding: chunked`) and the first passage goes out as soon as it is read,
+so `sox`, `ffmpeg`, `mpv` or `play` can start while the chapter is still being read. `pcm` is the raw samples; the format is in the headers
+`X-Audio-Sample-Rate` (taken from the first passage's WAV, not assumed), `X-Audio-Channels` and `X-Audio-Bits` (`16`). `wav` has an open length
+(RIFF and data size `0xFFFFFFFF`), which those programs read until the end of the stream. `pcm` without `stream` is one body with a `Content-Length`.
+The pauses are silence between the passages. An error in the first passage is an ordinary error answer. An error in a later passage cannot be
+reported (the status is sent): the service logs it and aborts the connection without the closing chunk, so the client sees a failed transfer
+(curl: error 18) and not a complete file; a passage with another sample rate than the first one is such an error. A client that disconnects
+stops the synthesis of the passages that follow.
+
+```bash
+curl -N http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "reader-de", "input": "Es war einmal ein Hase.", "voice": "mama", "stream": true}' | play -t wav -
+eliezer speak --voice mama --file kapitel.txt | sox -t wav - -t mp3 kapitel.mp3      # the same with the command line client
+```
+
+```bash
+curl http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
+  -d '{"model": "reader-de", "input": "Es war einmal ein Hase.\n\nEr lief über die Wiese.", "voice": "mama"}' --output reading.wav
+```
+
+### `/v1/audio/voices`
+
+The voices that speech synthesis models clone. A voice is a file of the voice directory (`backend.audiocpp.voices_dir`, mode 0700): the
+reference recording is **private** and is never served, listed with a path or logged. The service only executes; **consent and profiles are
+the business of the calling application**, which decides who may have a voice and tells Eliezer only the name. All three need the API key
+like the other modifying endpoints.
+
+- `GET /v1/audio/voices` answers `{"voices": ["mama", "papa"]}`: the names, nothing else.
+- `POST /v1/audio/voices` is `multipart/form-data`: `name` (letters and digits of ASCII, `-` and `_`, at most `voice_name_max_chars`, default
+  64), `file` (any audio the service decodes: MP3, M4A/AAC, Ogg, FLAC, WAV; at most `voice_max_file_mb` and `voice_max_seconds`, default 20
+  MB and 120 s), optional `transcript` (the words spoken in the sample, at most 8 KB; stored as `<name>.txt`; some models need it) and
+  optional `replace=true`. The sample is decoded and stored as mono 16 bit WAV at `voice_sample_rate` (default 24000). `201` with
+  `{"name": "mama", "replaced": false}`; `200` and `"replaced": true` when it replaced a voice (and its old transcript went with it);
+  `409` when the name exists and `replace` is not `true`, or `max_voices` (default 100) is reached; `400` for a bad name, a missing field
+  or a file that is not audio; `413` for a file or recording over the limits.
+- `DELETE /v1/audio/voices/{name}` removes the sample and its transcript: `200 {"name": "mama", "deleted": true}`, `400` for a name that is
+  not a plain name, `404` for an unknown voice.
+
+Without `[backend.audiocpp]` the three answer `404`.
 
 ### `POST /v1/audio/transcriptions`
 
