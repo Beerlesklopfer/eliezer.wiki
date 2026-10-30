@@ -85,7 +85,7 @@ The management list in the form of LM Studio 0.4: for each configured model `typ
 `config.context_length`, `config.parallel`). Fields that are not known are left out.
 
 `capabilities`: `vision` (reads images), `ocr` (`true` only for text recognition models, set with `ocr = true` in the
-configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models) and `reasoning` with `allowed_options` and `default`
+configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models), `transcription` (`true` only for speech recognition models, `type: "stt"`) and `reasoning` with `allowed_options` and `default`
 when the model has reasoning options. An image model has no `max_context_length` and no context in its instances;
 `size_bytes` is `size_gb` or the size of the files (an image model counts its text encoder and VAE too).
 
@@ -223,6 +223,48 @@ curl http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'C
        "instructions": "A warm acoustic pop song, intimate female vocals, fingerpicked guitar, soft piano", "duration_sec": 30}' \
   --output song.wav
 ```
+
+### `POST /v1/audio/transcriptions`
+
+Speech to text for models with `kind = "stt"` (whisper.cpp); the model list reports them with `type: "stt"` and
+`capabilities.transcription`. OpenAI shape, `multipart/form-data`:
+
+| Field | Meaning |
+|---|---|
+| `file` | The audio (required): MP3, M4A/AAC, Ogg Vorbis, FLAC or WAV, any rate and channel count. The service decodes it itself |
+| `model` | The model key; can be left out when exactly one speech model is configured |
+| `language` | `auto` or a lowercase code such as `de` (default: `extra.language` of the model, else `auto`) |
+| `prompt` | A hint with names and terms (biblical names, the name of the church); steers spelling and style |
+| `response_format` | `json` (default), `text`, `verbose_json`, `srt` or `vtt` |
+| `temperature` | 0 to 1 (default 0) |
+| `timestamp_granularities[]` | `segment` (the only one; `word` is refused) |
+
+Answers: `json` is `{"text": "…"}`. `verbose_json` is `{"task": "transcribe", "language": "de", "duration": 1520.4, "text": "…",
+"segments": [{"id": 0, "start": 0.0, "end": 6.5, "text": "…"}]}`; `text` is plain text (`text/plain`); `srt` and `vtt` are subtitle
+files (`application/x-subrip`, `text/vtt`). All times are seconds from the start of the whole file. A long file is cut by the
+service into overlapping pieces (`chunk_secs`, `overlap_secs` of `[backend.whispercpp]`), transcribed one after the other and
+joined; the speech heard twice in an overlap appears once.
+
+Errors (`{"error": {"type", "message"}}`): `400 invalid_request` for a missing `file`, a file that is not audio, a wrong value
+(`response_format`, `temperature`, `language`, `timestamp_granularities[]`), a model that does not transcribe, several speech
+models without `model`, or a body that is not multipart; `404 not_found` for an unknown model and when no speech model is
+configured; `413 payload_too_large` for a file over `max_file_mb` or a recording longer than `max_audio_minutes` (limits of the model,
+else of `[backend.whispercpp]`); `409`/`503` as for other models when the memory or the queue does not allow it; `502` when the
+program fails. The request is answered when the whole file is done and a long file takes minutes: give the client a long timeout.
+There is no job form. The model takes the GPU slot like a music model (one job at a time; language models then run on the
+CPU) unless it is set to `device = "cpu"`.
+
+```bash
+curl http://127.0.0.1:1234/v1/audio/transcriptions -H "Authorization: Bearer $KEY" \
+  -F file=@sermon.mp3 -F model=whisper-de -F language=de -F response_format=verbose_json \
+  -F prompt="Jesaja, Petrus, Gemeinde Bernau" -F "timestamp_granularities[]=segment"
+```
+
+Recommended models (a listening test decides): `cstr/whisper-large-v3-turbo-german-ggml`, file `ggml-model-q5_0.bin`
+(Apache-2.0), first choice for German sermons; alternatives `primeline/whisper-large-v3-turbo-german` and
+`openai/whisper-large-v3-turbo`. Add the repository to `[huggingface] allow`, fetch it with
+`eliezer download cstr/whisper-large-v3-turbo-german-ggml ggml-model-q5_0.bin` and put the path in `source.file`
+(see `packaging/config.example.toml`).
 
 ## Downloading models
 

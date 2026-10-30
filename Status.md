@@ -1,5 +1,23 @@
 # Project Status
 
+## 30.10.2026 – Speech recognition (whisper.cpp) (approval pending)
+
+- New kind `stt` and backend `whispercpp`: each loaded speech model is a `whisper-server` child process of whisper.cpp (loopback
+  port, cleared environment, private run directory removed on unload, `/health` check, no ffmpeg). `[backend.whispercpp]`:
+  `program`, `port_range`, `library_path`, `flash_attn`, `gpu_device`, `chunk_secs`, `overlap_secs`, `max_file_mb`,
+  `max_audio_minutes`; per model `source.file` (the ggml file) and `extra` `language`, `threads`, `max_file_mb`,
+  `max_audio_minutes`. `device = "cpu"` runs a model on the processor without the GPU slot.
+- `POST /v1/audio/transcriptions` (OpenAI shape): `json`, `text`, `verbose_json`, `srt`, `vtt`; `400` not audio, `413` over the
+  limits, `404` unknown model or no speech model. The service decodes MP3, M4A/AAC, Ogg Vorbis, FLAC and WAV to 16 kHz mono in Rust
+  (new crates `symphonia` 0.5.5 and `rubato` 0.16.2, `eliezer-speech`), cuts long files into overlapping pieces and joins the
+  segments by time. `type: "stt"` and `capabilities.transcription` in the model list.
+- Tests (without network and GPU): decoding of generated WAV and one-second MP3/FLAC/Ogg/AAC fixtures, chunk plan and join,
+  all formats, the error cases, the limits, the GPU slot, the config checks, and the backend against a fake `whisper-server`.
+- Not done: the real `whisper-server` was not built or run, so the interface is checked against its source only (see
+  `docs/Runtimes.md`, in particular that its WAV reader takes our file); no listening test, no measurement of speed or memory
+  (`vram_gb` in the example is an estimate); no build script and no bundling of the program in the package; no job API for
+  very long files (the request is synchronous).
+
 ## 20.10.2026 – Music models (MiniMax Music 3) and fixes (approval pending)
 
 - New backend `eliezer-audiocpp`: each loaded music model is an `audiocpp_server` child process of audio.cpp (commit 18bba55,

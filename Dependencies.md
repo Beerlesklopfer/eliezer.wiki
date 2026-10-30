@@ -93,3 +93,20 @@ The exact apt package candidates are recorded under `tests/deb/results/`.
 
 The search sends no token and no key. Answers are limited to 8 MB and the whole request to 15 s.
 
+## M8 – Speech recognition: decoding and resampling of uploaded audio
+
+Speech recognition runs in `whisper-server` (whisper.cpp) as a child process, like every other backend; the service decodes
+the upload itself, in Rust, instead of switching on the program's `--convert` (which starts ffmpeg on hostile input). Both crates
+are used only by `eliezer-speech`. Pure Rust, no C code, no system library, no build tool.
+
+| Crate | Pinned version | Rationale |
+|---|---|---|
+| `symphonia` | 0.5.5 | Decodes MP3, AAC in MP4/M4A, Ogg Vorbis, FLAC and WAV/PCM from memory. Default features off; enabled: `mp3`, `isomp4`, `aac`, `ogg`, `vorbis`, `flac`, `wav`, `pcm` (the formats a sermon library has; no ALAC, no MKV, no ADPCM). No C dependency (the crates may contain `unsafe` inside their codecs; the project's own code does not). Pulls in `symphonia-core`, the codec and format crates, `symphonia-metadata`, `symphonia-utils-xiph`, `lazy_static`, `log`, `arrayvec`, `bitflags` 1.3, `encoding_rs` and `bytemuck`. Licence: MPL-2.0 (file-level copyleft, compatible with GPL-3.0-only; unmodified use needs no source offer beyond naming). Declared `rust-version` 1.53. Version 0.5.5 is the last release of the 0.5 line; 0.6.1 (27.10.2026) was released less than two weeks before the decision and has a changed API, so the stable 0.5.5 was chosen, as for `minijinja`. |
+| `rubato` | 0.16.2 | Resamples to the 16 kHz the speech model needs (`FftFixedIn`, fixed ratio, synchronous FFT resampler, streaming block by block, so a long file is never resampled in one piece). Pure Rust; pulls in `realfft`, `rustfft`, `num-complex`, `num-integer`, `num-traits`, `primal-check`, `strength_reduce`, `transpose` and `log`. Licence: MIT. Declared `rust-version` 1.61. Hand-written resampling was rejected: a naive decimation without a low-pass filter makes aliasing that hurts recognition. |
+
+Both are pinned with `=` in the workspace `Cargo.toml`. `reqwest` needs no new feature: the multipart body for the program is
+written by hand (about 15 lines, text fields and one file with a boundary that is checked against the fields) instead of enabling
+the `multipart` feature of `reqwest`, which would add more crates. The new crates `eliezer-whispercpp` and `eliezer-speech`
+of the workspace use only the crates above and the ones already in the tree. The fixtures for the decoding tests are four one-second
+sine tones (4 to 21 kB each, `tests/fixtures/stt/`), made with ffmpeg once; ffmpeg is not needed to run the tests.
+
