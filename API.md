@@ -233,7 +233,7 @@ The same endpoint chooses by the kind of the model (`type: "tts"`, `capabilities
 | `model` | The model key; can be left out when exactly one music or speech synthesis model is configured |
 | `input` | The text to read (required), at most `max_input_chars` of the configuration (default 100000, `extra.max_input_chars` per model); longer is `413` |
 | `voice` | A name from `GET /v1/audio/voices`; empty or missing: `extra.default_voice` of the model, else the model's own speaker. A name that is not in the list (or is not a plain name) is `400`. A model with `extra.requires_voice = true` (Chatterbox) and no voice at all is `400` too, before anything is read, with the message `The model "KEY" needs a voice: pass "voice" (see GET /v1/audio/voices) or set extra.default_voice in the model's configuration.` (plus a hint to add a voice when there are none) |
-| `response_format` | `wav` (default) or `pcm` (raw signed 16 bit little-endian samples, `audio/pcm`). The service has no mp3 or flac encoder: sox or ffmpeg make them |
+| `response_format` | `wav` (default) or `pcm` (raw signed 16 bit little-endian samples, `audio/pcm`). The service has no mp3 or flac encoder; `eliezer speak --format mp3` encodes the WAV stream in the command, sox or ffmpeg make other formats |
 | `stream` | `true` sends the audio while it is read (chunked, see below); default `false` |
 | `speed` | 0.25 to 4; the family must support it (Chatterbox probably does not, see Runtimes) |
 | `language` | A language code such as `de` (default: `extra.language` of the model) |
@@ -258,7 +258,7 @@ stops the synthesis of the passages that follow.
 ```bash
 curl -N http://127.0.0.1:1234/v1/audio/speech -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
   -d '{"model": "reader-de", "input": "Es war einmal ein Hase.", "voice": "mama", "stream": true}' | play -t wav -
-eliezer speak --voice mama --file kapitel.txt | sox -t wav - -t mp3 kapitel.mp3      # the same with the command line client
+eliezer speak --voice mama --file kapitel.txt --format mp3 -o kapitel.mp3      # the same with the command line client, as mp3
 ```
 
 ```bash
@@ -423,6 +423,21 @@ The `eliezer` program is a client of this API:
 | `run MODEL [PROMPT]` | `/v1/chat/completions` (SSE) |
 | `search`, `inspect ORG/REPO` | `/api/v1/hub/search`, `/api/v1/hub/models/{org}/{repo}` |
 | `get ORG/REPO`, `download ORG/REPO FILE...`, `pins`, `rm ORG/REPO` | `/api/v1/models/download`, `/api/v1/models/pins` (`DELETE` for `rm`) |
+| `speak` (synonym `say`) | `GET /api/v1/models`, `POST /v1/audio/speech` (`stream = true`) |
+| `voices` (also `--list-voices`), `voices add`, `voices rm NAME` | `GET`/`POST /v1/audio/voices`, `DELETE /v1/audio/voices/{name}` |
+| `transcribe PATH... --out DIR` | `POST /v1/audio/transcriptions` |
+
+`eliezer COMMAND --help` and `eliezer help COMMAND` print the help of one command; `eliezer help` prints all of it.
+
+`speak` takes the text from `--text`, `--file FILE` (`-` is standard input) or standard input, and writes the audio to standard output or to
+`--out`, `-o` or `--output` (a file, written as `PATH.part` and renamed; a named pipe; `-` for standard output). `--format` is `wav` (default),
+`pcm` or `mp3`: the service sends WAV, and with `mp3` the command encodes it on the fly (LAME, 96 kbit/s), so it also works on a pipe. If the
+service does not know the voice, the message lists the voices there are and names the option `--voice`.
+
+`voices add` takes `NAME FILE` or `--name NAME` with `--file`, which may be given twice: once for the recording and once for a `.txt` file with
+the words spoken in it (the transcript; `--transcript TEXT` does the same from the command line). `--start TIME` and `--length TIME` (seconds,
+`MM:SS` or `HH:MM:SS`) cut a part out of a long recording in the command, before the upload, because the service takes a limited size and
+length (`voice_max_file_mb`, `voice_max_seconds`). A refusal of the service (for example `413`) is shown with its message.
 
 `--json` prints the JSON of the API; the key comes from `--key-file`, `ELIEZER_API_KEY_FILE` or
 `ELIEZER_API_KEY`, never from an argument.

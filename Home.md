@@ -7,4 +7,5 @@
 - [Tests and result logs](tests/README.md)
 - [Installation and operation](INSTALL.MD)
 - [API Description](API.md)
+- [Project status and measurements](Status.md)
 

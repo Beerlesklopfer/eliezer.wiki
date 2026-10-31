@@ -1,5 +1,23 @@
 # Project Status
 
+## 31.10.2026 – Command line: `say`, mp3, voices with text and cut, help per command (approval pending)
+
+- `eliezer speak` reads the text from `--file -` (standard input) as well as from `--text`, `--file FILE` and plain standard input; `say` is a
+  synonym; `-o` and `--output` are other spellings of `--out`. `--format mp3` is new: the command encodes the WAV stream of the service with LAME
+  (`mp3lame-encoder` 0.2.5, constant 96 kbit/s, no tag, so it works on a pipe) block by block. The new dependency is LGPL-3.0 and built from C
+  sources (see `Dependencies.md`); the package still has to carry the licence text and the source offer. Checked live: a 2.5 s file, 24 kHz mono,
+  read by ffprobe.
+- When the service does not know the voice, the message lists the voices there are and names `--voice`; with none it says how to add one.
+- `eliezer voices` has the alias `--list-voices`. `voices add` takes `--name NAME` and `--file`, given twice for the recording and a `.txt` file
+  with the words spoken in it, and `--start`/`--length` (seconds, `MM:SS`, `HH:MM:SS`) to cut a part out of a long recording before the upload
+  (the decoder of the service is used; no ffmpeg). Found by a real upload: a 37 MB sermon is over `voice_max_file_mb` (20) and `voice_max_seconds`
+  (120), and the refusal arrived as "Broken pipe" because the service answered and closed before the body was read. The client now reads the
+  answer while it sends, and the service reads and drops the rest of a refused file (up to 1 GiB) before it answers.
+- `eliezer COMMAND --help` and `eliezer help COMMAND` print the help of that command only (also for commands that need arguments).
+- Tests: all new options are covered against the fake service (`tests/m9/speak_cli.rs`). Known, not mine: `a_service_that_disappears_stops_the_run_after_the_current_file`
+  (`tests/m4/transcribe_cli.rs`) fails in about one run in four to eight when the whole suite runs in parallel (4 of 8 runs on the commit before these
+  changes); alone it passes. Cause not found (a freed port that another test takes is suspected).
+
 ## 31.10.2026 – Live checks and the package (approval pending)
 
 - **Speech recognition, live** (Radeon RX 7900 XTX, ROCm, whisper.cpp v1.9.5 built statically with HIP by `scripts/build-whispercpp.sh`, model
