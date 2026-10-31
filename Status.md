@@ -1,5 +1,26 @@
 # Project Status
 
+## 31.10.2026 – Live checks and the package (approval pending)
+
+- **Speech recognition, live** (Radeon RX 7900 XTX, ROCm, whisper.cpp v1.9.5 built statically with HIP by `scripts/build-whispercpp.sh`, model
+  `cstr/whisper-large-v3-turbo-german-ggml` fetched by `eliezer download`): a German sermon of 53 min 48 s was transcribed in 49 to 53 s (about 60
+  times real time) through the installed package and through `eliezer transcribe`. The program takes the 16 kHz mono WAV of the service.
+  Finding: with `verbose_json` the program wraps segments after about 60 characters on a token boundary, which cut words in two; the service
+  now sends `split_on_word` (a setting).
+- **Speech synthesis, live** (audio.cpp with `AUDIOCPP_MODELS=minimax_music3,chatterbox`, model `Chatterbox-GGUF/chatterbox-q8_0.gguf`, one
+  cloned voice of 26 s): the `.gguf` file is accepted as the model path; Chatterbox has **no speaker of its own** and fails without a reference
+  voice (hence `requires_voice`: `400` with a hint); the audio is 24 kHz mono 16 bit; two sentences took 3.9 s, a poem of 5 min 45 s took 94 s (3.7
+  times faster than real time); streamed, the first audio arrived after 0.9 s. Not measured: the memory, `seed` and `speed`, that a client that
+  went away frees the GPU, playback in sox and mpv. Details in `docs/Runtimes.md`.
+- **Package:** `scripts/build-deb.sh rocm` bundles `sd-server`, `audiocpp_server` and `whisper-server` (the last one statically linked, with its license
+  text) in `/usr/libexec/<triplet>/eliezer/`; `SKIP_SDCPP=1`, `SKIP_AUDIOCPP=1` and `SKIP_WHISPERCPP=1` leave one out and `AUDIOCPP_MODELS` sets the
+  families of `audiocpp_server`. `scripts/bundle-rocm.py` keeps only the GPU kernel files of `AMDGPU_TARGETS` (the installed card; `BUNDLE_ALL_ARCHS=1`
+  keeps all): for `gfx1100` the package is 1.05 GB (1.76 GB unpacked) instead of 2.99 GB (6.8 GB), which fits on a root file system with a few
+  GB free (the first install of the larger package ran out of space on `/`). No model is part of the package. Turning the speech kinds on (the
+  order: package, configuration, restart, `eliezer download`, `eliezer voices add`) is described in `INSTALL.MD`.
+  Not yet checked: that rocBLAS and hipBLASLt find all they need with the reduced kernel files of the installed package (checked so far: the
+  package contents, not a run).
+
 ## 31.10.2026 – Streaming speech synthesis, `eliezer speak` and `eliezer voices` (approval pending)
 
 - `POST /v1/audio/speech` of a `tts` model: `"stream": true` and `response_format` `pcm` (raw 16 bit little-endian samples; rate, channels and bits
@@ -51,10 +72,10 @@
   segments by time. `type: "stt"` and `capabilities.transcription` in the model list.
 - Tests (without network and GPU): decoding of generated WAV and one-second MP3/FLAC/Ogg/AAC fixtures, chunk plan and join,
   all formats, the error cases, the limits, the GPU slot, the config checks, and the backend against a fake `whisper-server`.
-- Not done: the real `whisper-server` was not built or run, so the interface is checked against its source only (see
-  `docs/Runtimes.md`, in particular that its WAV reader takes our file); no listening test, no measurement of speed or memory
-  (`vram_gb` in the example is an estimate); no build script and no bundling of the program in the package; no job API for
-  very long files (the request is synchronous).
+- Not done when this entry was written (the first four points were done later, see the entry "Live checks and the package" above): the real
+  `whisper-server` was not built or run; no listening test; no measurement of speed or memory; no build script and no bundling of the program in
+  the package. Still open: the memory of the program (`vram_gb` in the example is an estimate) and a job API for very long files (the request is
+  synchronous).
 
 ## 20.10.2026 – Music models (MiniMax Music 3) and fixes (approval pending)
 
