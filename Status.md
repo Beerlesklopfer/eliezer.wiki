@@ -12,6 +12,11 @@
   voice (hence `requires_voice`: `400` with a hint); the audio is 24 kHz mono 16 bit; two sentences took 3.9 s, a poem of 5 min 45 s took 94 s (3.7
   times faster than real time); streamed, the first audio arrived after 0.9 s. Not measured: the memory, `seed` and `speed`, that a client that
   went away frees the GPU, playback in sox and mpv. Details in `docs/Runtimes.md`.
+- **Round trip** (text to speech and back, first 10 minutes of a German sermon, 1 504 words, reference voices used only locally): word error rate
+  0.8 % with a 26 s cut of a private recording and 1.9 % with a 28 s cut of the speaker's own voice from the sermon (synthesis 3.5 to 3.6 times
+  faster than the audio). The differences are single words, numbers and spelling; the one insertion of 11 words in the second run most likely
+  comes from the recognition of the read-back, not from the synthesis. Weakest point: digits (verse and year numbers), a step that writes numbers
+  as words before the synthesis is not implemented. See `docs/Runtimes.md`.
 - **Package:** `scripts/build-deb.sh rocm` bundles `sd-server`, `audiocpp_server` and `whisper-server` (the last one statically linked, with its license
   text) in `/usr/libexec/<triplet>/eliezer/`; `SKIP_SDCPP=1`, `SKIP_AUDIOCPP=1` and `SKIP_WHISPERCPP=1` leave one out and `AUDIOCPP_MODELS` sets the
   families of `audiocpp_server`. `scripts/bundle-rocm.py` keeps only the GPU kernel files of `AMDGPU_TARGETS` (the installed card; `BUNDLE_ALL_ARCHS=1`
