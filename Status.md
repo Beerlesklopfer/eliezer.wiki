@@ -10,8 +10,13 @@
   "Operand has incorrect register class", at -O3 too). First bad commit: llama.cpp #32930; with it reverted both
   compile. The build scripts set `GGML_CUDA_FA=OFF` until that is fixed: no flash attention for any model (more KV
   memory and slower long contexts) – a stopgap.
-- Qwen4's chat template uses `{% generation %}`, which minijinja does not know; it now renders as `{% if true %}`. A
-  model whose template cannot be used now fails its load; before, it showed as loaded while every request failed.
+- Qwen4's chat template uses `{% generation %}`, which minijinja does not know; it now renders as `{% with %}`. A
+  model whose template cannot be used (it renders one user turn at load) now fails its load; before, it showed as
+  loaded while every request failed.
+- Open: without flash attention llama.cpp's compute buffer grows with the context (estimated about 2 GB at 32k with
+  32 query heads, not measured); the calculated estimate keeps its flat 0.5 GB. Models with a long context should get
+  a measured `vram_gb` until the buffer is measured on the card.
+- The llama-cpp-2 commit is mirrored in our fork of llama-cpp-rs, so a rebase of the pull request cannot break builds.
 - Measured (`cpu_moe_layers = 8`, `vram_gb = 21.0`, context 32768, no flash attention): load 5.2 s, about 21.3 GB of
   VRAM (22.9 GB used with 1.6 GB beside it), about 55 tokens/s for a 900-token answer, reasoning and answer separated,
   a tool call comes back as `tool_calls`.
