@@ -16,7 +16,7 @@
 - Open: without flash attention llama.cpp's compute buffer grows with the context (estimated about 2 GB at 32k with
   32 query heads, not measured); the calculated estimate keeps its flat 0.5 GB. Models with a long context should get
   a measured `vram_gb` until the buffer is measured on the card.
-- The llama-cpp-2 commit is mirrored in our fork of llama-cpp-rs, so a rebase of the pull request cannot break builds.
+- llama-cpp-2 comes from the merge of pull request 1207 on llama-cpp-rs `main` until 0.1.162 is released.
 - Measured (`cpu_moe_layers = 8`, `vram_gb = 21.0`, context 32768, no flash attention): load 5.2 s, about 21.3 GB of
   VRAM (22.9 GB used with 1.6 GB beside it), about 55 tokens/s for a 900-token answer, reasoning and answer separated,
   a tool call comes back as `tool_calls`.
