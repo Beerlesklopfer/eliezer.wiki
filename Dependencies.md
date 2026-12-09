@@ -88,6 +88,7 @@ The exact apt package candidates are recorded under `tests/deb/results/`.
 | `sha2` | 0.10 | SHA-256 of downloaded model files (`eliezer-hub`), compared with the hash Hugging Face lists, and of pinned files on `eliezer pins --verify`. Pure Rust, no further dependencies of note. |
 | `base64` | 0.22 | Decodes the base64 images of chat requests (`eliezer-llamacpp`); already in the dependency tree through `reqwest`. `std` feature only. |
 | `llama-cpp-2` feature `mtmd` | 0.1.160 | llama.cpp's multimodal library: encodes images with the vision projector (`mmproj` file) and decodes them into the context. Part of the `engine` feature. |
+| `llama-cpp-2` (git) | 0.1.162, utilityai/llama-cpp-rs commit `b48b08f` | Pull request 1207 of llama-cpp-rs, which moves to llama.cpp v1.1.1: the first llama.cpp that loads Qwen4 (pre-tokenizer `qwen4`). A git dependency until a release on crates.io carries it; then back to a version number. Same crate, no new transitive dependencies. Built with `GGML_CUDA_FA=OFF` on ROCm 7.2 (llama.cpp issue #34167). |
 
 | `axum` feature `multipart` | 0.8.9 | Reads the `multipart/form-data` request of `/v1/images/edits` (adds `multer` 3.1.0). Without it the service would have to parse the form itself, which is error-prone for binary files. |
 

@@ -1,5 +1,48 @@
 # Project Status
 
+## 09.12.2026 – llama.cpp v1.1.1, Qwen4 runs on the card (approval pending)
+
+- Qwen4-35B-A3B (unsloth UD-Q4_K_M) did not load with llama.cpp of 4 November (`llama-cpp-sys-2` 0.1.160): `unknown
+  pre-tokenizer type: 'qwen4'`. The reason was only visible after llama.cpp's warnings and errors went to the log
+  (they were voided before). llama.cpp v1.1.1 (4 December) knows it; no llama-cpp-2 release carries it yet, so the
+  crate comes from utilityai/llama-cpp-rs pull request 1207 at a fixed commit. Eliezer compiles against it unchanged.
+- ROCm 7.2 cannot compile two flash attention kernels of v1.1.1 for gfx1100 (`fattn-mma-f16 … ncols1_32/64-ncols2_1`,
+  "Operand has incorrect register class", at -O3 too). First bad commit: llama.cpp #32930; with it reverted both
+  compile. The build scripts set `GGML_CUDA_FA=OFF` until that is fixed: no flash attention for any model (more KV
+  memory and slower long contexts) – a stopgap.
+- Qwen4's chat template uses `{% generation %}`, which minijinja does not know; it now renders as `{% if true %}`. A
+  model whose template cannot be used now fails its load; before, it showed as loaded while every request failed.
+- Measured (`cpu_moe_layers = 8`, `vram_gb = 21.0`, context 32768, no flash attention): load 5.2 s, about 21.3 GB of
+  VRAM (22.9 GB used with 1.6 GB beside it), about 55 tokens/s for a 900-token answer, reasoning and answer separated,
+  a tool call comes back as `tool_calls`.
+- Seen live: Qwen4 placed on the CPU (the GPU was taken) used 21 GB plus its 11.5 GB n-gram table through mmap, which
+  the RAM estimate does not count; with a full `/tmp` (tmpfs) the kernel's OOM killer ended programs. Until the
+  estimate counts the table, the model is configured with `device = "gpu"`.
+
+## 08.12.2026 – An idle speech model yields the GPU (approval pending)
+
+- Seen live: `whisper-de` (2 GB, idle for minutes) was loaded, so `qwen/qwen3.8-27b` (20.5 GB) and
+  `qwen/qwen3-coder-30b` were placed on the CPU. Speech, synthesis and music models counted as "image" for the
+  GPU priority, and that priority held while they were merely loaded.
+- New `Instance::yields_when_idle` (speech recognition, synthesis, music): such a model keeps the priority only while
+  it loads, has a request in flight or one waiting. A planner test and a supervisor test (a language model evicts
+  the idle speech model and lands on the GPU) pass; the diffusion tests are unchanged.
+- One workspace run showed three failing tests, the next three runs none; not identified yet (flaky).
+
+## 08.12.2026 – Expert offload (`cpu_moe_layers`), Qwen tool calls without `<tool_call>`, opencode (approval pending)
+
+- `cpu_moe_layers = N` keeps the expert tensors of the first N layers in RAM (one llama.cpp tensor-buffer override per
+  layer, pattern `blk\.I\.ffn_(up|down|gate|gate_up)_(ch|)exps` as in llama.cpp's `--n-cpu-moe`). Config validation and a
+  pattern test pass; clippy and the build with `--features rocm` are clean. Not yet measured on the card: the first
+  candidate, Qwen4-35B-A3B (unsloth UD-Q4_K_M, 23.7 GB without its n-gram table), is still downloading.
+- opencode 2.4.6 talks to Eliezer through `@ai-sdk/openai-compatible`. With qwen3-coder-30b the tool calls came back as
+  text: a recorded stream shows `<function=read>…</function></tool_call>` without the opening marker. After the parser
+  fix two runs read a file through the `read` tool and answered correctly (the model ran on the CPU, because the
+  loaded speech model left too little of the GPU budget).
+- Found, not fixed yet: `inspect`/`get` ignore weight files in subfolders (unsloth layout); the estimate counts a
+  Qwen4 n-gram table (`per_layer_token_embd`, read lazily from the file on the CPU) as GPU memory; `eliezer get` ends
+  after one progress poll without an answer within 15 s although the download goes on.
+
 ## 31.10.2026 – Command line: `say`, mp3, voices with text and cut, help per command (approval pending)
 
 - `eliezer speak` reads the text from `--file -` (standard input) as well as from `--text`, `--file FILE` and plain standard input; `say` is a
