@@ -116,17 +116,20 @@ The memory Eliezer calculates for a load. The body is the same as for load (`mod
 {
   "model": "qwen3-coder-30b-a3b-instruct-q4-k-m", "context_length": 32768, "parallel": 1, "device": "auto",
   "estimate": {"total_bytes": 22321225472, "basis": "calculated", "weights_bytes": 18600000000,
-               "kv_cache_bytes": 3221225472, "overhead_bytes": 500000000, "vision_bytes": 0},
+               "kv_cache_bytes": 3221225472, "overhead_bytes": 500000000, "vision_bytes": 0, "host_bytes": 0},
   "pools": {
     "gpu": {"budget_bytes": 22000000000, "free_bytes": 22000000000, "free_after_eviction_bytes": 22000000000,
-            "fits_budget": false, "fits_now": false, "fits_after_eviction": false, "max_context_length": 29500},
+            "needed_bytes": 22321225472, "fits_budget": false, "fits_now": false, "fits_after_eviction": false, "max_context_length": 29500},
     "cpu": {"budget_bytes": 36000000000, "…": "…"}
   }
 }
 ```
 
 (The figures are an example.) `basis` is `calculated` (weights, architecture and context), `configured`
-(`vram_gb` of the model) or `measured`. `pools.cpu` appears only when a RAM budget is set.
+(`vram_gb` of the model) or `measured`. `host_bytes` is the system memory a llamacpp model needs beside its GPU share
+(expert offload, later parts of a split model); `needed_bytes` is what the pool has to hold: `total_bytes` on the GPU,
+`total_bytes + host_bytes` on the CPU. On the GPU the `fits_*` flags also require the share to fit the RAM budget. The
+CPU pool counts the RAM that GPU models hold beside the GPU. `pools.cpu` appears only when a RAM budget is set.
 `max_context_length` is the largest context that fits the pool's budget, or `null` when none does. Clients should
 use this endpoint instead of estimating from the file size.
 
