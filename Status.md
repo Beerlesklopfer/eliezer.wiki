@@ -1,5 +1,26 @@
 # Project Status
 
+## 11.12.2026 – What the switch between GPU and CPU costs (approval pending)
+
+- New check `tests/m6/switch-check.py`: the same prompt (temperature 0, 200 tokens) against the running service, with
+  the language model alone on the GPU, on the CPU while an image is drawn, and after the image model is unloaded.
+- Measured with `mistral-7b-instruct-v0.3-q4-k-m` (context 32768, no flash attention) and `flux2-klein-4b`
+  (512×512, 4 steps), four runs:
+
+  | Phase | First token | Tokens/s |
+  |---|---|---|
+  | GPU, warm | 0.01 s | 125 |
+  | CPU, first request while the image model loads | 1.2 to 1.3 s | 10.8 to 12.5 |
+  | CPU, warm | 0.08 s | 12.4 to 13.5 (once 7.2, while whisper-de loaded beside it) |
+  | Back on the GPU, first request | 0.7 to 1.6 s | 125 |
+
+  The image was drawn in 8 to 14 s beside the chat requests. The CPU is about a tenth of the GPU; each switch costs
+  about one to one and a half seconds before the first token.
+- Seen live: another client uses `whisper-de` regularly (it loads about every 31 minutes, and again right after an
+  image model leaves the GPU). A speech model used in the last two minutes has priority on the GPU, so twice the
+  language model stayed on the CPU where the check expected the GPU. The check now waits that out and reports
+  `INCONCLUSIVE` instead of `FAIL` when another model on the GPU may be the reason.
+
 ## 09.12.2026 – llama.cpp v1.1.1, Qwen4 runs on the card (approval pending)
 
 - Qwen4-35B-A3B (unsloth UD-Q4_K_M) did not load with llama.cpp of 4 November (`llama-cpp-sys-2` 0.1.160): `unknown
