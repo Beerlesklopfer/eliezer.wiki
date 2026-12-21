@@ -85,7 +85,10 @@ The management list in the form of LM Studio 0.4: for each configured model `typ
 `config.context_length`, `config.parallel`). Fields that are not known are left out.
 
 `capabilities`: `vision` (reads images), `ocr` (`true` only for text recognition models, set with `ocr = true` in the
-configuration), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models), `speech_synthesis` and `voice_cloning` (`true` only for speech synthesis models, `type: "tts"`), `transcription` (`true` only for speech recognition models, `type: "stt"`) and `reasoning` with `allowed_options` and `default`
+configuration), `tool_use` (on every model: `true` for a language model that takes `tools` in `/v1/chat/completions` and
+`/v1/messages`; a llama.cpp model reports what its chat template says, as LM Studio does: it refers to `tools`;
+`tool_use = true|false` in the configuration wins; `false` for embedding, text recognition, image, music and speech
+models), `image_generation` (`true` only for image models), `image_edit` (`true` for image models with `extra.image_edit = true`), `music_generation` (`true` only for music models), `speech_synthesis` and `voice_cloning` (`true` only for speech synthesis models, `type: "tts"`), `transcription` (`true` only for speech recognition models, `type: "stt"`) and `reasoning` with `allowed_options` and `default`
 when the model has reasoning options. An image model has no `max_context_length` and no context in its instances;
 `size_bytes` is `size_gb` or the size of the files (an image model counts its text encoder and VAE too).
 
