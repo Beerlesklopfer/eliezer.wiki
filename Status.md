@@ -1,5 +1,35 @@
 # Project Status
 
+## 20.12.2026 – Releases 0.6.0 and 0.6.1 as an APT repository
+
+- Packages per runtime: `eliezer-rocm`, `eliezer-cuda`, `eliezer-vulkan`, `eliezer-cpu`; each provides, conflicts with
+  and replaces `eliezer`, so one of them replaces a package built before 0.6.0 and keeps the configuration.
+- The APT repository is flat and lives in the assets of the latest GitHub release
+  (`https://github.com/Beerlesklopfer/eliezer/releases/latest/download ./`). It is signed with the ForgeIEC key
+  (`BEBD FEF8 F980 2EC5 8A90  B818 9A9C 9199 6BB8 8DB4`); the public key is on the website
+  (`/apt/eliezer-archive-keyring.gpg`). INSTALL.MD and the website describe the installation.
+- `.github/workflows/release.yml`: a tag `v*` that matches the workspace version builds cpu, vulkan and cuda on
+  GitHub's ubuntu-24.04 runners and rocm on a self-hosted runner (`vars.ROCM_RUNNER`); only the publish job, in the
+  environment `release` (tags `v*` and `main` only), sees the signing key. Started by hand, it builds and publishes
+  nothing (trial run). Workflows from forks need approval for every external contributor.
+- The CUDA package links the CUDA runtime and cuBLAS statically; it needs only the NVIDIA driver and glibc 2.39
+  (Debian 13, Ubuntu 24.04).
+- 0.6.0 (19.12.): cpu 6.5 MB, vulkan 9.7 MB, cuda 460 MB, no rocm (no runner yet).
+- 0.6.1 (20.12.): issue 9 (409 `blocked_by_pinned_model` names the pinned model that keeps an image model off the
+  GPU; a refusal counts as free only what the request may evict) and the first `eliezer-rocm`: 1.56 GB, 4.1 GiB
+  unpacked, for gfx1030, gfx1100, gfx1101, gfx1102, gfx1150, gfx1151, gfx1200 and gfx1201. The image, speech
+  recognition and music helpers were built for gfx1100 and this machine's CPU only; they now take the release
+  architectures as a CMake list and `GGML_NATIVE=OFF`.
+- Checked in a fresh debian:13 container for both releases: `apt update` without warnings, every package offered,
+  `eliezer-cpu` (0.6.0) and `eliezer-rocm` (0.6.1) install and report their version. No model was loaded there (no
+  GPU); vulkan and cuda were not installed.
+- Build times of 0.6.1: cpu 7 min, vulkan 9 min, rocm 19 min (partly from earlier build output), cuda 61 min.
+- The workstation powered off hard at 03:07 on 20.12. during the first ROCm build on all 32 threads: no shutdown,
+  panic, MCE or OOM in the log. It had happened before under long all-core load (15.12., 16.12.) and once without a
+  visible build (19.12.), so the hardware is the likely cause (memory overclock, CPU boost or power supply), not
+  proven. The runner is limited to the second CCD (`AllowedCPUs=8-15,24-31`, 16 threads); both later ROCm builds ran
+  through.
+
 ## 11.12.2026 – What the switch between GPU and CPU costs (approval pending)
 
 - New check `tests/m6/switch-check.py`: the same prompt (temperature 0, 200 tokens) against the running service, with
