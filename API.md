@@ -313,7 +313,7 @@ files (`application/x-subrip`, `text/vtt`). All times are seconds from the start
 service into overlapping pieces (`chunk_secs`, `overlap_secs` of `[backend.whispercpp]`), transcribed one after the other and
 joined; the speech heard twice in an overlap appears once.
 
-With `timestamp_granularities[]=word` the `verbose_json` answer also has `"words": [{"word": "Hornburg.", "start": 0.5, "end": 2.0,
+With `timestamp_granularities[]=word` the `verbose_json` answer also has `"words": [{"word": "Morgen.", "start": 0.5, "end": 2.0,
 "probability": 0.41}]`. `probability` (0 to 1, not in the OpenAI shape) is the lowest one of the tokens of the word; punctuation does
 not lower it. The times are an estimate of whisper.cpp. `words` is missing when the program sent no token data.
 
