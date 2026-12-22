@@ -1,5 +1,16 @@
 # Project Status
 
+## 22.12.2026 – Word probabilities for speech recognition (approval pending)
+
+- `POST /v1/audio/transcriptions` with `response_format=verbose_json` accepts `timestamp_granularities[]=word` and returns `words`
+  with `word`, `start`, `end` and `probability` (the lowest one of the tokens of the word). Answers without that request are unchanged.
+- The tokens come from `segments[].words[]` of whisper-server v1.9.5 (docs/Runtimes.md). Tests with the fake backend and the fake
+  `whisper-server`: lowest token, punctuation, a split character, several segments, a long file, no token data.
+- Not checked: an answer of the real program with speech (no readable model file; a probe on the CPU with the weightless test model of
+  whisper.cpp gave no segments).
+- Known limits: for a character split over several tokens the program reports the probability of the first token only; the
+  times are estimates (segments cut at them started about 0.45 s early, measured on the branch `fix/segment-timestamps`).
+
 ## 20.12.2026 – Releases 0.6.0 and 0.6.1 as an APT repository
 
 - Packages per runtime: `eliezer-rocm`, `eliezer-cuda`, `eliezer-vulkan`, `eliezer-cpu`; each provides, conflicts with
